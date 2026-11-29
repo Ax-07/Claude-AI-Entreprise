@@ -40,6 +40,26 @@ class TTSError(RuntimeError):
     pass
 
 
+def _detail(e) -> str:
+    """Message d'erreur lisible renvoyé par le fournisseur (ex. ElevenLabs : permission manquante), sans la clé."""
+    try:
+        raw = e.read().decode("utf-8", "replace") if e.fp else ""
+    except Exception:
+        return ""
+    try:
+        d = json.loads(raw).get("detail", raw)
+    except (ValueError, AttributeError):
+        return raw[:300]
+    if isinstance(d, dict):
+        return " — ".join(str(d.get(k)) for k in ("status", "message") if d.get(k))[:300]
+    return str(d)[:300]
+
+
+PERMISSIONS_HELP = ("Sur elevenlabs.io › Developers › API Keys, modifie ta clé : active au moins « Text to Speech » "
+                    "et « Voices » (lecture), ou désactive la restriction de la clé. Puis redémarre le moteur si tu as "
+                    "changé de clé.")
+
+
 def _post(url: str, body: dict, headers: dict, timeout: int) -> bytes:
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"),
                                  headers={"content-type": "application/json", **headers}, method="POST")
@@ -92,11 +112,13 @@ def _call(send, url: str, body: dict, headers: dict) -> bytes:
             audio = send(url, body, headers, 120)
             break
         except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", "replace")[:300] if e.fp else ""
             if e.code in (429, 500, 502, 503) and attempt < 2:
                 time.sleep(4 * (attempt + 1)); continue
+            detail = _detail(e)
             if e.code == 401:
-                raise TTSError("synthèse vocale refusée (401) : clé API invalide ou sans droit de synthèse") from None
+                help_ = PERMISSIONS_HELP if "elevenlabs" in url else "vérifie la clé dans .env"
+                raise TTSError(f"synthèse vocale refusée (401) : clé invalide ou sans permission"
+                               f"{' (' + detail + ')' if detail else ''}. {help_}") from None
             raise TTSError(f"synthèse vocale refusée ({e.code}) : {detail}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             if attempt < 2:
@@ -178,7 +200,9 @@ def elevenlabs_voices(get=None) -> list[dict]:
     try:
         raw = (get or _get)(f"{EL_BASE}/voices", {"xi-api-key": key})
     except urllib.error.HTTPError as e:
-        raise TTSError(f"liste des voix refusée ({e.code}) : vérifie ELEVENLABS_API_KEY") from None
+        detail = _detail(e)
+        hint = PERMISSIONS_HELP if e.code in (401, 403) else "réessaie dans un moment"
+        raise TTSError(f"liste des voix refusée ({e.code}){' : ' + detail if detail else ''}. {hint}") from None
     voices = json.loads(raw.decode("utf-8")).get("voices", [])
     out = []
     for v in voices:

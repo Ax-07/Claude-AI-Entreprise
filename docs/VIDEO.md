@@ -78,6 +78,9 @@ défaut (voix `marin`) tant qu'aucune voix ElevenLabs n'est choisie.
    « Enregistrer ». C'est appliqué tout de suite, sans redémarrage. Le même panneau active la chaîne, règle la cadence,
    met à jour les captures de l'app et montre ce qui manque (ffmpeg, clés, connexion YouTube).
 
+   **Permissions de la clé** : chez ElevenLabs, les clés sont restreintes par défaut. Sur elevenlabs.io › Developers ›
+   API Keys, active au moins **Text to Speech** et **Voices** (lecture) pour ta clé, sinon l'app reçoit une erreur 401.
+
    Une **clé gratuite** ElevenLabs suffit pour essayer les voix. Pour publier des vidéos (usage commercial), il faut un
    abonnement payant.
 

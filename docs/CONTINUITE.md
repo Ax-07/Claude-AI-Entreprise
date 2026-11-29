@@ -417,6 +417,11 @@ _Mis à jour le 28/11/2026_
     protégées comme le reste (session, en-tête anti-CSRF) ;
   - vue `?vue=reglages-video` ; 6 tests (`tests/test_video_settings.py`) ; 341 au total.
 
+- **29/11 — Erreur 401 sur la liste des voix ElevenLabs** (premier essai réel du propriétaire avec une clé gratuite).
+  Cause probable : les clés ElevenLabs sont restreintes par défaut. Il faut les permissions « Text to Speech » et
+  « Voices (read) ». Le message de l'app affiche désormais le détail renvoyé par ElevenLabs (ex. `missing_permissions`),
+  sans la clé, avec la marche à suivre. 1 test.
+
 ## Non vérifié
 - Contre les vrais services (seulement avec des simulations) : la synchronisation Stripe et les clés d'idempotence, la recherche dans « Messages envoyés » (IMAP \Sent), le client réseau sur de vrais sites.
 - Les toasts et le démarrage automatique n'ont pas pu être testés sur un vrai Windows (pas de Windows dans l'environnement de Claude) : à vérifier avec `notifier-test` et `demarrage-auto`.
