@@ -61,7 +61,7 @@ class ElevenLabsTest(VideoBase):
         speak = tts.speaker(self.cfg, self.db, "video", None, self.channel(), transport=refuse)
         with self.assertRaises(tts.TTSError) as e:
             speak("Bonjour", 0, self.dir / "x.mp3")
-        self.assertIn("clé API invalide", str(e.exception))
+        self.assertIn("clé invalide ou sans permission", str(e.exception))
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0], 0)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0], 0)
         with self.assertRaises(tts.TTSError):
@@ -80,6 +80,27 @@ class ElevenLabsTest(VideoBase):
         voices = tts.elevenlabs_voices(get=lambda url, headers, timeout=30: json.dumps(data).encode())
         self.assertEqual([v["id"] for v in voices], ["fr2", "fr1", "en1"])
         self.assertTrue(voices[0]["french"] and voices[1]["french"] and not voices[2]["french"])
+
+    def test_permission_errors_are_explained(self):
+        """Cas réel du 29/11 : clé ElevenLabs restreinte (par défaut) → 401 sur la liste des voix."""
+        import io
+        body = json.dumps({"detail": {"status": "missing_permissions", "message":
+                                      "The API key you used is missing the permission voices_read."}}).encode()
+        def refuse(url, headers, timeout=30):
+            raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, io.BytesIO(body))
+        with self.assertRaises(tts.TTSError) as e:
+            tts.elevenlabs_voices(get=refuse)
+        msg = str(e.exception)
+        self.assertIn("missing_permissions", msg)
+        self.assertIn("voices_read", msg)
+        self.assertIn("Voices", msg)                                  # quoi activer, et où
+        def refuse_tts(url, b, headers, timeout):
+            raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, io.BytesIO(body.replace(b"voices_read", b"text_to_speech")))
+        speak = tts.speaker(self.cfg, self.db, "video", None, self.channel(), transport=refuse_tts)
+        with self.assertRaises(tts.TTSError) as e:
+            speak("Bonjour", 0, self.dir / "x.mp3")
+        self.assertIn("text_to_speech", str(e.exception))
+        self.assertIn("Text to Speech", str(e.exception))
 
     def test_voix_choisir_writes_config_json(self):
         from ai_studio.__main__ import cmd_voix_choisir
