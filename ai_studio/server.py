@@ -557,7 +557,7 @@ def make_handler(cfg):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            if ctype in ("application/pdf", "video/mp4", "image/png", "image/jpeg"):   # visionneuses : pas de « sandbox »
+            if ctype in ("application/pdf", "video/mp4", "image/png", "image/jpeg", "audio/mpeg"):   # visionneuses : pas de « sandbox »
                 self.send_header("Content-Disposition", "inline")
             else:
                 self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -594,7 +594,7 @@ def make_handler(cfg):
                     return self._send(403, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 self.send_response(303)
                 vue = q("vue")                                             # vue à ouvrir (captures automatiques)
-                self.send_header("Location", "/?vue=" + vue if vue in ("missions", "analyses", "prospects", "agents") else "/")
+                self.send_header("Location", "/?vue=" + vue if vue in ("missions", "analyses", "prospects", "agents", "reglages-video") else "/")
                 self.send_header("Set-Cookie", auth.set_cookie_header(cfg))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Referrer-Policy", "no-referrer")
@@ -651,6 +651,17 @@ def make_handler(cfg):
                         if m and not _re.fullmatch(r"\d{4}-\d{2}", m):
                             raise ApiError(400, "Mois au format AAAA-MM")
                         return self._send(200, monthly(cfg, db, m))
+                    if parts[:1] == ["video"]:
+                        from . import video_settings as vs
+                        try:
+                            if parts == ["video", "settings"]:
+                                return self._send(200, vs.status(cfg, db))
+                            if parts == ["video", "voices"]:
+                                return self._send(200, vs.voices(q("provider", "openai")))
+                            if len(parts) == 3 and parts[1] == "sample":
+                                return self._preview(vs.sample_file(cfg, parts[2]).read_bytes(), "audio/mpeg")
+                        except vs.SettingsError as e:
+                            raise ApiError(400, str(e))
                     if parts == ["agent-rules"]:
                         return self._send(200, [dict(r) for r in db.q("SELECT id, agent, rule, reason, created_at FROM agent_rules WHERE active=1 ORDER BY agent, id")])
                     if parts == ["prospects"]:
@@ -695,6 +706,30 @@ def make_handler(cfg):
                             raise ApiError(404, str(e))
                         except ValueError as e:
                             raise ApiError(400, str(e))
+                    if parts[:1] == ["video"]:
+                        from . import video_settings as vs
+                        from .video import VideoError
+                        try:
+                            if parts == ["video", "sample"]:
+                                name = vs.sample(cfg, db, str(body.get("channel") or ""), str(body.get("provider") or ""),
+                                                 str(body.get("voice") or ""))
+                                return self._send(200, {"ok": True, "url": f"/api/video/sample/{name}"})
+                            if len(parts) == 3 and parts[1] == "channel":
+                                return self._send(200, {"ok": True, "channel": vs.save_channel(cfg, parts[2], body),
+                                                        "message": "Réglages enregistrés et appliqués."})
+                            if parts == ["video", "captures"]:
+                                from .captures import CaptureError, capture_app
+                                try:
+                                    ids = capture_app(cfg, db, echo=lambda *a: None)
+                                except CaptureError as e:
+                                    raise ApiError(400, f"Captures impossibles : {e}")
+                                return self._send(200, {"ok": True, "message": f"{len(ids)} capture(s) de l'app prêtes."})
+                        except (vs.SettingsError, VideoError) as e:
+                            raise ApiError(400, str(e))
+                        except Exception as e:                         # budget atteint…
+                            if type(e).__name__ == "BudgetExceeded":
+                                raise ApiError(400, str(e))
+                            raise
                     if len(parts) == 3 and parts[0] == "agent-rules" and parts[1].isdigit() and parts[2] == "remove":
                         from .audit import remove_rule
                         try:

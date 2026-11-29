@@ -660,18 +660,11 @@ def cmd_voix_essai(cfg, db, a):
 
 
 def cmd_voix_choisir(cfg, db, a):
-    import json as _json
-    from . import tts, video
-    video.channel(cfg, a.chaine)                       # vérifie que la chaîne existe
+    from . import video_settings
     provider = a.fournisseur or ("elevenlabs" if os.environ.get("ELEVENLABS_API_KEY") else "openai")
-    if provider not in tts.PROVIDERS:
-        raise ValueError(f"Fournisseur inconnu : {provider} (elevenlabs ou openai)")
-    path = cfg.root / "config.json"
-    data = _json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    data.setdefault("video", {}).setdefault("channels", {}).setdefault(a.chaine, {}).update(tts_provider=provider, voice=a.voix)
-    path.write_text(_json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    video_settings.save_channel(cfg, a.chaine, {"tts_provider": provider, "voice": a.voix})
     _out(f"Chaîne {a.chaine} : voix {provider} « {a.voix} » enregistrée dans config.json. Redémarre le moteur. "
-         "Les prochaines vidéos l'utiliseront (les anciennes ne changent pas).")
+         "Les prochaines vidéos l'utiliseront (les anciennes ne changent pas). Plus simple : Paramètres > Studio vidéo.")
 
 
 def cmd_demarrage_auto(cfg, db, a):

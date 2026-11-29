@@ -404,6 +404,19 @@ _Mis à jour le 28/11/2026_
   - 12 tests (`tests/test_video_medias.py`) : la base réelle n'est jamais lue par les captures, prix au caractère,
     contexte de voix, validation des images, rendu réel d'une scène `screen`. 335 au total.
 
+- **29/11 — Panneau « Studio vidéo » dans le tableau de bord** (demande du propriétaire, qui a une clé ElevenLabs
+  gratuite pour tester et ne savait pas où choisir la voix). Paramètres › « Studio vidéo : voix, chaîne et captures » :
+  - l'état : ffmpeg, clés présentes ou absentes (jamais leur valeur), connexion YouTube, images et vidéos ;
+  - la voix : fournisseur, liste des voix (ElevenLabs : celles du compte, françaises en premier), bouton « ▶ Écouter »
+    (phrase d'essai au budget réservé, avec cache) ;
+  - la chaîne active et sa cadence ; un bouton pour mettre à jour les captures de l'app ;
+  - `video_settings.py` : seuls `tts_provider`, `voice`, `active` et `cadence_per_week` sont modifiables. La
+    visibilité YouTube et le jeton ne le sont jamais. L'écriture de config.json est atomique, et le réglage
+    s'applique au moteur en cours (même objet cfg). La commande `voix-choisir` utilise le même code ;
+  - routes `/api/video/settings`, `voices`, `sample` (lecture limitée aux fichiers d'essai), `channel/<id>`, `captures` :
+    protégées comme le reste (session, en-tête anti-CSRF) ;
+  - vue `?vue=reglages-video` ; 6 tests (`tests/test_video_settings.py`) ; 341 au total.
+
 ## Non vérifié
 - Contre les vrais services (seulement avec des simulations) : la synchronisation Stripe et les clés d'idempotence, la recherche dans « Messages envoyés » (IMAP \Sent), le client réseau sur de vrais sites.
 - Les toasts et le démarrage automatique n'ont pas pu être testés sur un vrai Windows (pas de Windows dans l'environnement de Claude) : à vérifier avec `notifier-test` et `demarrage-auto`.
