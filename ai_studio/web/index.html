@@ -59,7 +59,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #A5B4FC;outline-offset:2p
 .btn.no{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.5);color:#FECACA}
 .btn.pri{background:linear-gradient(135deg,#6366F1,#4F46E5);border-color:#818CF8}
 .link{background:none;border:0;cursor:pointer;color:#A5B4FC;font-size:12px;padding:0}
-input[type=text],input[type=email],select,textarea{background:rgba(5,8,22,.7);border:1px solid rgba(130,150,255,.2);border-radius:10px;padding:8px 10px;color:#EEF1FF;font:inherit}
+input[type=text],input[type=email],input[type=number],select,textarea{background:rgba(5,8,22,.7);border:1px solid rgba(130,150,255,.2);border-radius:10px;padding:8px 10px;color:#EEF1FF;font:inherit}
 .pre{white-space:pre-wrap;word-break:break-word;margin:0;font:13px/1.5 ui-monospace,Consolas,monospace;background:rgba(5,8,22,.6);border:1px solid rgba(130,150,255,.16);border-radius:10px;padding:10px;max-height:320px;overflow:auto}
 .appr{padding:14px;border-radius:14px;border:1px solid rgba(251,191,36,.45);background:rgba(251,191,36,.06);display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
 .muted{color:#9AA4C7}.small{font-size:12px}
@@ -711,11 +711,79 @@ async function openSettings(){
   const rm = async r => { try { const x = await api("POST",`/api/agent-rules/${r.id}/remove`,{}); toast(x.message, true); openSettings(); } catch(e){ toast(e.message,false); } };
   modal("Paramètres", h("div",{style:{display:"flex",flexDirection:"column",gap:"8px"}}, h("div",{}, h("b",{},"Fournisseur : "), `${ST.provider} (${Object.values(ST.models||{}).join(" / ")})`), h("div",{}, h("b",{},"Plafonds : "), `${money(b.day_limit)} par jour, ${money(b.month_limit)} par mois, ${b.searches_limit} recherches web par jour`),
     h("p",{class:"small muted"},"Ces réglages se modifient dans config.json, puis on redémarre le moteur. Les modifier depuis cette page viendra dans une prochaine version."),
+    h("button",{class:"btn",style:{alignSelf:"flex-start"},onclick:()=>openVideoSettings()},"Studio vidéo : voix, chaîne et captures →"),
     h("span",{class:"lab",style:{marginTop:"10px"}},"Consignes permanentes des agents (proposées par l’auditeur RH, validées par toi)"),
     rules.length ? h("table",{}, h("tbody",{}, rules.map(r => h("tr",{title:r.reason||""}, h("td",{}, h("span",{class:"pill",style:{color:C[r.agent]}}, r.agent)),
       h("td",{style:{fontSize:"13px"}}, r.rule), h("td",{class:"muted small",style:{whiteSpace:"nowrap"}}, ago(r.created_at)),
       h("td",{}, h("button",{class:"btn",onclick:()=>rm(r)},"Retirer"))))))
       : h("span",{class:"small muted"},"Aucune pour l’instant. L’auditeur RH en propose quand un comportement se répète ; elles arrivent dans tes validations.")));
+}
+async function openVideoSettings(chId){
+  let st; try { st = await api("GET","/api/video/settings"); } catch(e){ return toast(e.message,false); }
+  if (!st.channels.length) return toast("Aucune chaîne dans catalogue/chaines/", false);
+  const ch = st.channels.find(c => c.id === chId) || st.channels[0];
+  const flag = (b, yes, no) => h("span",{class:b?"st-done":"st-pending"}, b ? (yes||"OK") : (no||"à faire"));
+  const row = (label, el, hint) => h("div",{style:{display:"flex",gap:"10px",alignItems:"center",flexWrap:"wrap"}}, h("b",{style:{minWidth:"150px"}},label), el, hint ? h("span",{class:"small muted"},hint) : null);
+  const prov = h("select",{"aria-label":"Fournisseur de voix"}, [["elevenlabs","ElevenLabs (voix naturelles)"],["openai","OpenAI"]].map(([v,l]) => h("option",{value:v,selected:ch.tts_provider===v},l)));
+  const voiceSel = h("select",{"aria-label":"Voix",style:{minWidth:"260px"}});
+  const voiceInfo = h("span",{class:"small muted"});
+  const audio = h("audio",{controls:"",style:{display:"none",width:"100%",marginTop:"6px"}});
+  const keyNote = h("p",{class:"small muted",style:{margin:"0"}});
+  const active = h("input",{type:"checkbox",checked:ch.active});
+  const cadence = h("input",{type:"number",min:"0",max:"14",step:"1",value:String(ch.cadence_per_week||0),style:{width:"80px"}});
+  async function loadVoices(){
+    const p = prov.value;
+    voiceSel.innerHTML = ""; voiceInfo.textContent = "chargement…";
+    keyNote.textContent = p === "elevenlabs"
+      ? (st.keys.elevenlabs ? "Clé gratuite : parfaite pour essayer. Pour publier des vidéos (usage commercial), il faut un abonnement payant ElevenLabs. Pour ajouter des voix françaises : site ElevenLabs › Voices › Voice Library › « Add to my voices »." : "Ajoute ELEVENLABS_API_KEY=… dans ton fichier .env, puis redémarre le moteur.")
+      : "Les voix OpenAI sont optimisées pour l’anglais : marin et cedar sont les meilleures en français.";
+    try {
+      const list = await api("GET","/api/video/voices?provider="+p);
+      list.forEach(v => voiceSel.append(h("option",{value:v.id,selected:v.id===ch.voice}, (v.french?"🇫🇷 ":"") + v.name + (v.info ? " — " + v.info : ""))));
+      voiceInfo.textContent = list.length ? `${list.length} voix` : "aucune voix sur ce compte";
+    } catch(e){ voiceInfo.textContent = e.message; }
+  }
+  prov.onchange = loadVoices;
+  const listen = h("button",{class:"btn",onclick:async ev => {
+    if (!voiceSel.value) return toast("Choisis d’abord une voix", false);
+    ev.target.disabled = true; ev.target.textContent = "Lecture en préparation…";
+    try { const r = await api("POST","/api/video/sample",{channel:ch.id, provider:prov.value, voice:voiceSel.value});
+      audio.src = r.url + "?t=" + Date.now(); audio.style.display = "block"; audio.play().catch(()=>{});
+    } catch(e){ toast(e.message,false); }
+    ev.target.disabled = false; ev.target.textContent = "▶ Écouter";
+  }}, "▶ Écouter");
+  const save = h("button",{class:"btn ok",onclick:async () => {
+    try { const r = await api("POST",`/api/video/channel/${ch.id}`,{tts_provider:prov.value, voice:voiceSel.value, active:active.checked, cadence_per_week:cadence.value});
+      toast(r.message, true); openVideoSettings(ch.id);
+    } catch(e){ toast(e.message,false); }
+  }}, "Enregistrer");
+  const capt = h("button",{class:"btn",onclick:async ev => {
+    ev.target.disabled = true; ev.target.textContent = "Captures en cours (≈ 30 s)…";
+    try { const r = await api("POST","/api/video/captures",{}); toast(r.message, true); openVideoSettings(ch.id); }
+    catch(e){ toast(e.message,false); ev.target.disabled = false; ev.target.textContent = "Mettre à jour les captures de l’app"; }
+  }}, "Mettre à jour les captures de l’app");
+  const m = st.medias || {}, v = st.videos || {};
+  modal("Studio vidéo — réglages", h("div",{style:{display:"flex",flexDirection:"column",gap:"10px"}},
+    h("span",{class:"lab"},"État"),
+    h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(210px,1fr))",gap:"6px"}},
+      h("div",{}, "Montage (ffmpeg) : ", flag(st.tools.ffmpeg && st.tools.ffprobe, "OK", "absent — python -m ai_studio installer-ffmpeg")),
+      h("div",{}, "Clé ElevenLabs : ", flag(st.keys.elevenlabs, "présente", "absente")),
+      h("div",{}, "Clé OpenAI : ", flag(st.keys.openai, "présente", "absente")),
+      h("div",{}, "Publication YouTube : ", flag(st.keys.youtube, "connectée", "à connecter (docs/VIDEO.md)")),
+      h("div",{}, `Images utilisables : ${m.approved||0}`, m.pending ? h("span",{class:"st-pending"}, ` · ${m.pending} à valider`) : null),
+      h("div",{}, `Vidéos : ${v.proposed||0} en attente · ${v.published||0} publiée(s)`)),
+    st.channels.length > 1 ? row("Chaîne", h("select",{onchange:e=>openVideoSettings(e.target.value)}, st.channels.map(c => h("option",{value:c.id,selected:c.id===ch.id}, c.name + " · " + c.id)))) : null,
+    h("span",{class:"lab",style:{marginTop:"6px"}}, `Voix off — ${ch.name}`),
+    row("Fournisseur", prov),
+    row("Voix", voiceSel, null), voiceInfo,
+    h("div",{style:{display:"flex",gap:"8px",alignItems:"center"}}, listen, h("span",{class:"small muted"},"Lit une phrase d’essai (≈ 2 centimes, gratuit si déjà écoutée).")),
+    audio, keyNote,
+    h("span",{class:"lab",style:{marginTop:"6px"}},"Production automatique"),
+    row("Chaîne active", active, "l’agent vidéo produit tout seul, au rythme ci-dessous"),
+    row("Vidéos / semaine", cadence, "chaque vidéo passe par le Juridique puis par ta validation"),
+    h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",marginTop:"6px"}}, save, capt),
+    h("p",{class:"small muted",style:{margin:"0"}},"Réglages enregistrés dans config.json (jamais écrasés par une mise à jour) et appliqués tout de suite. Tes propres captures : dépose-les dans data/medias/a-valider, elles arriveront dans tes validations.")));
+  loadVoices();
 }
 async function openSales(){
   const list = await api("GET","/api/sales");
@@ -751,7 +819,7 @@ loop();
 // ?vue=missions|analyses|prospects|agents : ouvre directement une vue (captures automatiques pour les vidéos)
 const VUE = new URLSearchParams(location.search).get("vue");
 if (VUE) setTimeout(() => { const go = {missions:()=>openMissions("open"), analyses:()=>openCosts(), prospects:()=>openProspects(),
-  agents:()=>$("#agents").scrollIntoView()}[VUE]; if (go) go(); }, 1500);
+  agents:()=>$("#agents").scrollIntoView(), "reglages-video":()=>openVideoSettings()}[VUE]; if (go) go(); }, 1500);
 </script>
 </body>
 </html>
